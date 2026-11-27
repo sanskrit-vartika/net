@@ -536,10 +536,25 @@ auth.onAuthStateChanged(async (user) => {
                currentUser.dbData.suspension.active = false;
            }
         }
+
+        // 🎨 Formatter for Official Warning (Supports line-breaks, bold, and colors)
+function formatWarningMessage(msg) {
+  if (!msg) return '';
+  return msg
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") // Security sanitize
+    .replace(/\[red\]([\s\S]*?)\[\/red\]/gi, '<span style="color:#D32F2F; font-weight:700;">$1</span>')
+    .replace(/\[orange\]([\s\S]*?)\[\/orange\]/gi, '<span style="color:#E65100; font-weight:700;">$1</span>')
+    .replace(/\[highlight\]([\s\S]*?)\[\/highlight\]/gi, '<span style="background:#FFF59D; color:#222; padding:2px 6px; border-radius:4px; font-weight:600;">$1</span>')
+    .replace(/\*([^\*]+)\*/g, '<strong>$1</strong>')
+    .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<strong>$1</strong>')
+    .replace(/\n/g, '<br>');
+}
         
+
+
         // 🛡️ SECURITY GATEKEEPER 2: WARNING CHECK
         if (currentUser.dbData.warningMessage) {
-           document.getElementById('warning-msg-text').textContent = currentUser.dbData.warningMessage;
+           document.getElementById('warning-msg-text').innerHTML = formatWarningMessage(currentUser.dbData.warningMessage);
            document.getElementById('warning-modal').style.display = 'flex';
         }
 
