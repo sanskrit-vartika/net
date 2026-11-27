@@ -574,7 +574,7 @@ function formatWarningMessage(msg) {
                if (waBtn) waBtn.style.display = 'none'; 
                
                document.getElementById('suspended-reason-text').textContent = "Account accessed on another " + (myCategory === 'mobile' ? "Phone" : "Computer") + ".";
-               document.getElementById('suspended-duration-text').textContent = "For security, you can only use 1 phone and 1 computer at a time. Please log in again to use this device.";
+               document.getElementById('suspended-duration-text').textContent = "For security, you can only use device at a time. Please log in again to use this device.";
                
                window.tempSuspendedUser = { name: currentUser.dbData.name || 'N/A', email: currentUser.email || 'N/A', phone: currentUser.dbData.whatsapp || 'N/A' };
                document.getElementById('suspended-modal').style.display = 'flex';
