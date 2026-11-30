@@ -1,15 +1,5 @@
 {
-  "banner": {
-    "id": "b_1796058256154",
-    "active": true,
-    "text": "Banner test 2",
-    "target": "all",
-    "theme": "red",
-    "expiresAt": "2026-12-03",
-    "btnText": "Buy now",
-    "btnLink": "https://sanskritvartika.in/#courses",
-    "dismissible": true
-  },
+  "banner": null,
   "notifications": [
     {
       "id": "2026-09-16T10:58:06.451Z",
