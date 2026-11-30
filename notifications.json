@@ -1,5 +1,14 @@
 {
-  "banner": null,
+  "banner": {
+    "id": "b_1796054712895",
+    "active": false,
+    "text": "off on mock test pass",
+    "theme": "saffron",
+    "expiresAt": "2026-12-03",
+    "btnText": "Buy now",
+    "btnLink": "https://sanskritvartika.in/#courses",
+    "dismissible": true
+  },
   "notifications": [
     {
       "id": "2026-09-16T10:58:06.451Z",
