@@ -11,16 +11,6 @@
   },
   "notifications": [
     {
-      "id": "2026-11-30T16:22:33.558Z",
-      "title": "Test",
-      "desc": "Test",
-      "type": "update",
-      "target": "all",
-      "expiresAt": "",
-      "btnText": "",
-      "btnLink": ""
-    },
-    {
       "id": "2026-09-16T10:58:06.451Z",
       "title": "Upto 40% Off on Mock Test Pass",
       "desc": "Purchase any Mock Test Pass and get upto  40% off.",
