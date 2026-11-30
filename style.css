@@ -1855,3 +1855,85 @@ body.test-mode-active .test-overlay-system {
 #nav-bell-btn:has(#bell-dot:not([style*="display: none"])) svg path {
   fill: rgba(255, 215, 0, 0.3);
 }
+
+/* ===== 🚨 GLOBAL IN-APP ALERT BANNER ===== */
+:root {
+  --banner-height: 40px;
+}
+
+.global-alert-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--banner-height);
+  z-index: 1001;
+  color: white;
+  display: flex;
+  align-items: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+  font-size: 0.85rem;
+  transition: all 0.2s ease;
+}
+
+.banner-inner {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.banner-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.banner-action-btn {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff !important;
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-weight: 700;
+  text-decoration: none;
+  font-size: 0.78rem;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  transition: background 0.2s;
+  white-space: nowrap;
+}
+.banner-action-btn:hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.banner-close-btn {
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+  transition: color 0.2s;
+}
+.banner-close-btn:hover {
+  color: #ffffff;
+}
+
+/* Push Navbar and Pages down when banner is visible */
+body.has-banner #navbar {
+  top: var(--banner-height);
+}
+body.has-banner .page {
+  padding-top: calc(var(--nav-h) + var(--banner-height)) !important;
+}
+
+/* 🚀 AUTO-HIDE: In exam mode, hide the banner completely! */
+body.test-mode-active #global-alert-banner {
+  display: none !important;
+}

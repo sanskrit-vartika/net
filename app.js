@@ -473,7 +473,7 @@ function updateNavUI(user, nameStr) {
         loginBtn.onclick = () => showAuthModal('login'); // Force Login Mode
     }
     if (userMenuBtn) userMenuBtn.style.display = 'none';
-    if (bellBtn) bellBtn.style.display = 'none';
+    if (bellBtn) bellBtn.style.display = 'flex'; // 🚀 Keep Bell visible for guests!
   }
 }
 
@@ -2774,7 +2774,7 @@ async function saveTestResult(name, correct, total) {
   if (isFreeTest) {
     let localHistory = JSON.parse(safeGetLocal('vartika_free_history') || '[]');
     localHistory.unshift(resultObj);
-    if (localHistory.length > 50) localHistory.pop(); // Keep max 50 free tests in local storage
+    if (localHistory.length > 200) localHistory.pop(); // Keep max 200 free tests in local storage
     safeSetLocal('vartika_free_history', JSON.stringify(localHistory));
     
     // Refresh the Free UI quietly
@@ -2799,7 +2799,7 @@ async function saveTestResult(name, correct, total) {
   const oldUnlocked = BADGE_DEFS.filter(b => b.check(history, streak.count)).map(b => b.id);
 
   history.unshift(resultObj);
-  if (history.length > 100) history.pop(); // Keep max 100 paid tests in Cloud
+  if (history.length > 2000) history.pop(); // Keep max 2000 paid tests in Cloud
 
   if (streak.lastDate !== today) {
     const yesterday = new Date();
@@ -3938,22 +3938,135 @@ async function initializeNotifications() {
     
     let rawData = await response.json();
     const now = new Date();
+
+    let notifsList = [];
+    let bannerData = null;
+
+    if (Array.isArray(rawData)) {
+      notifsList = rawData;
+    } else if (rawData && typeof rawData === 'object') {
+      notifsList = rawData.notifications || [];
+      bannerData = rawData.banner || null;
+    }
+
+    // 🚀 RENDER GLOBAL ALERT BANNER (Auto-Expire & Smart Memory)
+    renderGlobalBanner(bannerData);
     
     // Filter out expired & mistargeted notifications automatically!
-    globalAnnouncements = rawData.filter(notif => {
-      // 1. Expiry Check
-      if (notif.expiresAt && new Date(notif.expiresAt) < now) return false;
+    globalAnnouncements = notifsList.filter(notif => {
+      // 1. Expiry Check (Valid until end of expiry day)
+      if (notif.expiresAt && new Date(notif.expiresAt + 'T23:59:59') < now) return false;
       
-      // 2. 🚀 Target Audience Check
-      if (notif.target && notif.target !== 'all' && notif.target !== currentCoreSubject) return false;
-      
-      return true; // Keep if it passes both checks!
+      // 2. 🎯 Smart Audience Check (Handles Basic, VIP, Subjects & Guests!)
+      return matchesTargetAudience(notif.target);
     });
 
     checkRedDot();
   } catch (error) {
     console.error("GitHub notification sync failed:", error);
   }
+}
+
+// 🎯 Smart Client-Side Audience Matcher (0 Firebase Reads!)
+function matchesTargetAudience(target) {
+  if (!target || target === 'all') return true; // Everyone (including guests)
+
+  // Below targets require a logged-in user
+  if (!currentUser || !currentUser.dbData) return false;
+
+  const dbData = currentUser.dbData;
+  const passes = dbData.passes || {};
+  const now = new Date();
+
+  // Check if student has an active pass
+  let hasActivePass = false;
+  Object.keys(passes).forEach(p => {
+    if (passes[p] && new Date(passes[p]) > now) hasActivePass = true;
+  });
+
+  if (target === 'basic') return !hasActivePass; // Only free / expired users
+  if (target === 'vip') return hasActivePass;    // Only active pass holders
+
+  // Subject targeting
+  if (target === 'sanskrit' || target === 'bengali' || target === 'philosophy') {
+    const userSubj = dbData.coreSubject || currentCoreSubject || 'sanskrit';
+    return userSubj === target;
+  }
+
+  return true;
+}
+
+// 🚨 Global Alert Banner Engine
+function renderGlobalBanner(banner) {
+  const bannerEl = document.getElementById('global-alert-banner');
+  if (!bannerEl) return;
+
+  if (!banner || !banner.active || !banner.text) {
+    bannerEl.style.display = 'none';
+    document.body.classList.remove('has-banner');
+    return;
+  }
+
+    // 🎯 Target Audience Gate for Banner
+  if (!matchesTargetAudience(banner.target)) {
+    bannerEl.style.display = 'none';
+    document.body.classList.remove('has-banner');
+    return;
+  }
+
+  // 1. ⏳ Auto-Expire Check (Stops showing past midnight of expiry date)
+  if (banner.expiresAt) {
+    const expiry = new Date(banner.expiresAt + 'T23:59:59');
+    if (!isNaN(expiry) && expiry < new Date()) {
+      bannerEl.style.display = 'none';
+      document.body.classList.remove('has-banner');
+      return;
+    }
+  }
+
+  // 2. 🧠 Smart Dismiss Check (Remembers if closed during this session)
+  const bannerKey = 'dismissed_banner_' + (banner.id || encodeURIComponent(banner.text));
+  if (banner.dismissible !== false && sessionStorage.getItem(bannerKey)) {
+    bannerEl.style.display = 'none';
+    document.body.classList.remove('has-banner');
+    return;
+  }
+
+  // 3. 🎨 Apply Color Theme
+  const themes = {
+    saffron: 'linear-gradient(90deg, #FF6B00, #E65100)',
+    red: 'linear-gradient(90deg, #D32F2F, #B71C1C)',
+    gold: 'linear-gradient(90deg, #FFA000, #FF8F00)',
+    green: 'linear-gradient(90deg, #2E7D32, #1B5E20)',
+    blue: 'linear-gradient(90deg, #1565C0, #0D47A1)'
+  };
+  bannerEl.style.background = themes[banner.theme] || themes.saffron;
+
+  // 4. Fill Content
+  document.getElementById('banner-text').textContent = banner.text;
+  
+  const btn = document.getElementById('banner-btn');
+  if (banner.btnText && banner.btnLink) {
+    btn.textContent = banner.btnText;
+    btn.href = banner.btnLink;
+    btn.style.display = 'inline-block';
+  } else {
+    btn.style.display = 'none';
+  }
+
+  // 5. Dismiss button behavior
+  const closeBtn = document.getElementById('banner-close-btn');
+  if (closeBtn) {
+    closeBtn.style.display = (banner.dismissible === false) ? 'none' : 'block';
+    closeBtn.onclick = () => {
+      sessionStorage.setItem(bannerKey, 'true');
+      bannerEl.style.display = 'none';
+      document.body.classList.remove('has-banner');
+    };
+  }
+
+  bannerEl.style.display = 'flex';
+  document.body.classList.add('has-banner');
 }
 
 // 2. Logic to show/hide the Red Dot (Zero Firebase Reads!)
@@ -4804,3 +4917,6 @@ function contactSupportSuspended() {
   
   window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(baseMsg)}`, '_blank');
 }
+
+// 🚀 Fetch Notifications and Top Banner immediately for guests on page load!
+initializeNotifications();
