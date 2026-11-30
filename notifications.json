@@ -1,14 +1,5 @@
 {
-  "banner": {
-    "id": "b_1796054213031",
-    "active": true,
-    "text": "Purchase any Mock Test Pass and get upto  40% off.",
-    "theme": "gold",
-    "expiresAt": "2026-12-09",
-    "btnText": "",
-    "btnLink": "",
-    "dismissible": true
-  },
+  "banner": null,
   "notifications": [
     {
       "id": "2026-09-16T10:58:06.451Z",
