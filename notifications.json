@@ -1,7 +1,7 @@
 {
   "banner": {
     "id": "b_1796054712895",
-    "active": false,
+    "active": true,
     "text": "off on mock test pass",
     "theme": "saffron",
     "expiresAt": "2026-12-03",
