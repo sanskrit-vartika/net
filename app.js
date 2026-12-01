@@ -592,7 +592,7 @@ function formatWarningMessage(msg) {
                if (waBtn) waBtn.style.display = 'none'; 
                
                document.getElementById('suspended-reason-text').textContent = "Account accessed on another " + (myCategory === 'mobile' ? "Phone" : "Computer") + ".";
-               document.getElementById('suspended-duration-text').textContent = "For security, you can only use device at a time. Please log in again to use this device.";
+               document.getElementById('suspended-duration-text').textContent = "For security, you can only stay logged in on one device at a time. Please log in again to use this device.";
                
                window.tempSuspendedUser = { name: currentUser.dbData.name || 'N/A', email: currentUser.email || 'N/A', phone: currentUser.dbData.whatsapp || 'N/A' };
                document.getElementById('suspended-modal').style.display = 'flex';
@@ -4891,32 +4891,104 @@ function getDeviceUUID() {
 function getBrowserSummary() {
   const ua = navigator.userAgent;
   let browser = "Web Browser"; let os = "Unknown OS";
-  if (ua.includes("Firefox")) browser = "Firefox"; 
+  if (ua.includes("Edg/")) browser = "Edge";
+  else if (ua.includes("OPR/") || ua.includes("Opera")) browser = "Opera";
+  else if (ua.includes("SamsungBrowser")) browser = "Samsung";
+  else if (typeof navigator !== 'undefined' && navigator.brave) browser = "Brave";
+  else if (ua.includes("Firefox")) browser = "Firefox";
   else if (ua.includes("Chrome")) browser = "Chrome";
   else if (ua.includes("Safari")) browser = "Safari";
+
   if (ua.includes("Android")) os = "Android";
-  else if (ua.includes("iPhone") || ua.includes("iPad")) os = "iOS";
+  else if (ua.includes("iPhone")) os = "iPhone";
+  else if (ua.includes("iPad")) os = "iPad";
   else if (ua.includes("Windows")) os = "Windows";
   else if (ua.includes("Mac")) os = "Mac";
+  else if (ua.includes("Linux")) os = "Linux";
   return `${os} | ${browser}`;
 }
 
-// 🚀 NEW: Helper to classify the device
+// 🚀 NEW: Helper to classify the device (Catches mobile Chrome "Desktop site" mode too)
 function getDeviceCategory() {
   const ua = navigator.userAgent;
-  if (ua.includes("Android") || ua.includes("iPhone") || ua.includes("iPad")) return "mobile";
+  const minScreen = Math.min(window.screen?.width || 9999, window.screen?.height || 9999);
+  const isTouchLinux = ua.includes("Linux") && (navigator.maxTouchPoints || 0) > 1 && minScreen < 768;
+  if (ua.includes("Android") || ua.includes("iPhone") || ua.includes("iPad") || isTouchLinux) return "mobile";
   return "desktop";
+}
+
+// 🖥️ Extracts GPU chipset locally in 1ms (0 network/Firebase cost)
+function getWebGLRenderer() {
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    if (!gl) return '';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!ext) return '';
+    let renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '';
+    renderer = renderer.replace(/^ANGLE\s*\(/i, '').replace(/\)$/, '');
+    renderer = renderer.replace(/Direct3D.*|OpenGL.*|vs_\d.*|ps_\d.*/gi, '').replace(/\(TM\)|\(R\)/gi, '').replace(/,\s*$/,'').trim();
+    return renderer.length > 28 ? renderer.slice(0, 28).trim() : renderer;
+  } catch (e) {
+    return '';
+  }
+}
+
+// 🔑 Short deterministic 4-char hardware tag to spot same-device browser switches
+function computeShortHwHash(str) {
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).toUpperCase().slice(0, 4).padStart(4, '0');
+}
+
+// 🔍 Collects rich local hardware fingerprint (Model, Browser, Screen@DPR, CPU/RAM, GPU, Touch)
+async function getRichDeviceFingerprint() {
+  const category = getDeviceCategory();
+  const baseSummary = getBrowserSummary();
+  const [baseOs, browser] = baseSummary.split(' | ');
+  let osLabel = baseOs === 'Linux' && category === 'mobile' ? 'Android (Mobile)' : baseOs;
+
+  try {
+    if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
+      const hints = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion']);
+      if (hints.model) osLabel = `${osLabel} (${hints.model})`;
+      else if (hints.platformVersion && baseOs === 'Android') osLabel = `${osLabel} ${hints.platformVersion.split('.')[0]}`;
+    }
+  } catch (e) {}
+
+  const sw = window.screen ? window.screen.width : 0;
+  const sh = window.screen ? window.screen.height : 0;
+  const dpr = Math.round((window.devicePixelRatio || 1) * 100) / 100;
+  const screenStr = sw && sh ? `${sw}x${sh}@${dpr}x` : '';
+
+  const cores = navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency}C` : '';
+  const mem = navigator.deviceMemory ? `${navigator.deviceMemory}GB` : '';
+  const specsStr = [cores, mem].filter(Boolean).join('/');
+
+  const gpu = getWebGLRenderer();
+  const touchPts = navigator.maxTouchPoints || 0;
+
+  const infoParts = [`${osLabel} | ${browser}`, screenStr, specsStr, gpu].filter(Boolean);
+  const hwSource = `${baseOs}|${category}|${screenStr}|${specsStr}|${gpu}|T${touchPts}`;
+  return {
+    info: infoParts.join(' | '),
+    hwId: computeShortHwHash(hwSource),
+    category
+  };
 }
 
 async function logDeviceActivity() {
   if (!currentUser || !currentUser.dbData) return;
   const uuid = getDeviceUUID();
-  const info = getBrowserSummary();
-  const category = getDeviceCategory(); // "mobile" or "desktop"
+  const { info, hwId, category } = await getRichDeviceFingerprint();
   const now = new Date().toISOString();
+  const todayKey = new Date().toLocaleDateString('en-CA'); // Calendar date (YYYY-MM-DD)
 
   let updates = {};
-  
+
   // 🚀 BOUNCER: Claim this device slot in the database!
   if (!currentUser.dbData.activeDevices || currentUser.dbData.activeDevices[category] !== uuid) {
      updates[`activeDevices.${category}`] = uuid;
@@ -4924,20 +4996,69 @@ async function logDeviceActivity() {
      currentUser.dbData.activeDevices[category] = uuid;
   }
 
-  let logs = currentUser.dbData.deviceLogs || [];
-  
-  // Anti-Spam: Don't log history if the same device was logged less than 60 mins ago
+  let logs = Array.isArray(currentUser.dbData.deviceLogs) ? [...currentUser.dbData.deviceLogs] : [];
+
+  // 📅 Once-Per-Calendar-Day Cooldown: skips duplicate writes for the same top device on the same day,
+  // while STILL logging immediately if a different device logged in between!
   let shouldLogHistory = true;
-  if (logs.length > 0 && logs[0].uuid === uuid) {
-     const diff = (new Date() - new Date(logs[0].timestamp)) / 1000 / 60;
-     if (diff < 60) shouldLogHistory = false;
+  if (logs.length > 0 && logs[0].uuid === uuid && logs[0].timestamp) {
+     const lastDateKey = new Date(logs[0].timestamp).toLocaleDateString('en-CA');
+     if (lastDateKey === todayKey) shouldLogHistory = false;
   }
 
   if (shouldLogHistory) {
-     logs.unshift({ uuid, info, timestamp: now });
-     if (logs.length > 10) logs.pop(); // Keep array light (Max 10 logs)
+     // 1. Update Chronological Timeline (Max 20 recent login events)
+     logs.unshift({ uuid, info, hwId, category, timestamp: now });
+     if (logs.length > 20) logs = logs.slice(0, 20);
      currentUser.dbData.deviceLogs = logs;
      updates.deviceLogs = logs;
+
+     // 2. Update Unique Devices List (Max 10 unique device IDs with first/last login dates)
+     let uniqueList = Array.isArray(currentUser.dbData.uniqueDevices) ? [...currentUser.dbData.uniqueDevices] : [];
+     if (uniqueList.length === 0 && logs.length > 1) {
+       const seenMap = new Map();
+       logs.slice(1).forEach(entry => {
+         if (entry && entry.uuid && !seenMap.has(entry.uuid)) {
+           seenMap.set(entry.uuid, {
+             uuid: entry.uuid,
+             info: entry.info || 'Unknown',
+             hwId: entry.hwId || '',
+             category: entry.category || '',
+             firstSeen: entry.timestamp,
+             lastLogin: entry.timestamp,
+             count: 1
+           });
+         }
+       });
+       uniqueList = Array.from(seenMap.values());
+     }
+
+     const existingIdx = uniqueList.findIndex(d => d.uuid === uuid);
+     if (existingIdx !== -1) {
+       const prev = uniqueList.splice(existingIdx, 1)[0];
+       uniqueList.unshift({
+         uuid,
+         info,
+         hwId,
+         category,
+         firstSeen: prev.firstSeen || prev.lastLogin || now,
+         lastLogin: now,
+         count: (prev.count || 1) + 1
+       });
+     } else {
+       uniqueList.unshift({
+         uuid,
+         info,
+         hwId,
+         category,
+         firstSeen: now,
+         lastLogin: now,
+         count: 1
+       });
+     }
+     if (uniqueList.length > 10) uniqueList = uniqueList.slice(0, 10);
+     currentUser.dbData.uniqueDevices = uniqueList;
+     updates.uniqueDevices = uniqueList;
   }
 
   // Only ping Firebase if something actually changed! (Protects Free Tier)
