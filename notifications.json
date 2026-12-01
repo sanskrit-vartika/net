@@ -1,5 +1,15 @@
 {
-  "banner": null,
+  "banner": {
+    "id": "b_1796091749298",
+    "active": true,
+    "text": "Upto 40% Off on Mock Test Pass",
+    "target": "all",
+    "theme": "green",
+    "expiresAt": "",
+    "btnText": "Click here",
+    "btnLink": "https://sanskritvartika.in/#courses",
+    "dismissible": true
+  },
   "notifications": [
     {
       "id": "2026-09-16T10:58:06.451Z",
