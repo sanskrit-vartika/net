@@ -278,6 +278,20 @@ async function handleForgotPassword() {
   }
 }
 
+// 📅 Helper: Computes the latest pass expiry ISO string ("1970-01-01T00:00:00.000Z" if none)
+function computeMaxExpiry(passesObj) {
+  const passes = passesObj || {};
+  let maxMs = 0;
+  Object.keys(passes).forEach(key => {
+    const val = passes[key];
+    if (val) {
+      const ms = new Date(val).getTime();
+      if (!isNaN(ms) && ms > maxMs) maxMs = ms;
+    }
+  });
+  return new Date(maxMs).toISOString();
+}
+
 // --- CLOUD SIGN UP & LOG IN LOGIC ---
 let isNewSignUp = false; // NEW: Prevents Firebase from interrupting the database write
 
@@ -364,6 +378,8 @@ async function handleAuthAction() {
         initialAccessLevel = "premium";
       }
 
+      const maxExpiry = computeMaxExpiry(initialPasses);
+
       // Create Firestore Profile
       await db.collection("users").doc(user.uid).set({
         name: name,
@@ -371,6 +387,7 @@ async function handleAuthAction() {
         whatsapp: whatsapp,
         passes: initialPasses, 
         accessLevel: initialAccessLevel,
+        maxExpiry: maxExpiry,
         coreSubject: currentCoreSubject,
         createdAt: new Date().toISOString()
       });
@@ -390,6 +407,7 @@ async function handleAuthAction() {
           whatsapp: whatsapp,
           passes: initialPasses, 
           accessLevel: initialAccessLevel,
+          maxExpiry: maxExpiry,
           createdAt: new Date().toISOString()
         };
         
@@ -665,6 +683,7 @@ function formatWarningMessage(msg) {
                 whatsapp: "",
                 passes: { batch: null, general: null, sanskrit: null, bengali: null, philosophy: null },
                 accessLevel: "basic",
+                maxExpiry: "1970-01-01T00:00:00.000Z",
                 createdAt: new Date().toISOString()
               };
               db.collection("users").doc(user.uid).set(newProfile);
@@ -3996,6 +4015,77 @@ function matchesTargetAudience(target) {
   return true;
 }
 
+// 🔗 Smart Link Router: Same-website links open in same tab; external links open in new tab
+function getSmartLinkConfig(rawUrl) {
+  const url = (rawUrl || '').trim();
+  const validSpaPages = ['home', 'study', 'mocktest', 'courses', 'free', 'dashboard', 'about', 'contact'];
+
+  if (!url) return { href: '#', isSameSite: true, spaPage: null, target: '_self', rel: '' };
+
+  // Direct hash link e.g. "#courses"
+  if (url.startsWith('#')) {
+    const hashPage = url.slice(1).toLowerCase();
+    return {
+      href: url,
+      isSameSite: true,
+      spaPage: validSpaPages.includes(hashPage) ? hashPage : null,
+      target: '_self',
+      rel: ''
+    };
+  }
+
+  try {
+    const parsed = new URL(url, window.location.href);
+    if (parsed.protocol === 'javascript:' || parsed.protocol === 'data:') {
+      return { href: '#', isSameSite: true, spaPage: null, target: '_self', rel: '' };
+    }
+
+    const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    const host = parsed.hostname.toLowerCase();
+    const isOwnDomain = host === 'sanskritvartika.in' || host === 'www.sanskritvartika.in';
+    const isSameOrigin = parsed.origin === window.location.origin;
+
+    if (isHttp && (isSameOrigin || isOwnDomain)) {
+      const hashPage = parsed.hash ? parsed.hash.slice(1).toLowerCase() : '';
+      const isAppRootPath = parsed.pathname === '/' || parsed.pathname.endsWith('/index.html');
+      const spaPage = (!parsed.search && validSpaPages.includes(hashPage) && (isAppRootPath || isOwnDomain)) ? hashPage : null;
+      return {
+        href: url,
+        isSameSite: true,
+        spaPage,
+        target: '_self',
+        rel: ''
+      };
+    }
+
+    if (!isHttp) {
+      return { href: url, isSameSite: false, spaPage: null, target: '_self', rel: '' };
+    }
+  } catch (e) {
+    // Fall through to external link default
+  }
+
+  return {
+    href: url,
+    isSameSite: false,
+    spaPage: null,
+    target: '_blank',
+    rel: 'noopener noreferrer'
+  };
+}
+
+// Intercepts internal SPA hash links (e.g. #courses) so pages switch cleanly in the same tab
+function handleSmartActionClick(event, el) {
+  const spaPage = el.dataset.spaPage;
+  if (spaPage) {
+    event.preventDefault();
+    navigate(spaPage);
+  } else if (el.target === '_self') {
+    const notifModal = document.getElementById('notification-modal');
+    if (notifModal) notifModal.style.display = 'none';
+  }
+}
+
 // 🚨 Global Alert Banner Engine
 function renderGlobalBanner(banner) {
   const bannerEl = document.getElementById('global-alert-banner');
@@ -4047,10 +4137,19 @@ function renderGlobalBanner(banner) {
   
   const btn = document.getElementById('banner-btn');
   if (banner.btnText && banner.btnLink) {
+    const linkCfg = getSmartLinkConfig(banner.btnLink);
     btn.textContent = banner.btnText;
-    btn.href = banner.btnLink;
+    btn.href = linkCfg.href;
+    btn.target = linkCfg.target;
+    if (linkCfg.rel) btn.rel = linkCfg.rel;
+    else btn.removeAttribute('rel');
+    if (linkCfg.spaPage) btn.dataset.spaPage = linkCfg.spaPage;
+    else delete btn.dataset.spaPage;
+    btn.onclick = (e) => handleSmartActionClick(e, btn);
     btn.style.display = 'inline-block';
   } else {
+    delete btn.dataset.spaPage;
+    btn.onclick = null;
     btn.style.display = 'none';
   }
 
@@ -4118,7 +4217,10 @@ function openNotifications() {
     // Action Button Logic
     let btnHtml = '';
     if (notif.btnText && notif.btnLink) {
-      btnHtml = `<a href="${escapeHTML(notif.btnLink)}" target="_blank" class="btn btn-sm" style="background: var(--saffron); color: white; display: inline-block; margin-top: 10px; text-decoration: none; font-size: 0.8rem; padding: 6px 14px; border-radius: 4px;">${escapeHTML(notif.btnText)}</a>`;
+      const linkCfg = getSmartLinkConfig(notif.btnLink);
+      const relAttr = linkCfg.rel ? ` rel="${linkCfg.rel}"` : '';
+      const spaAttr = linkCfg.spaPage ? ` data-spa-page="${linkCfg.spaPage}"` : '';
+      btnHtml = `<a href="${escapeHTML(linkCfg.href)}" target="${linkCfg.target}"${relAttr}${spaAttr} onclick="handleSmartActionClick(event, this)" class="btn btn-sm" style="background: var(--saffron); color: white; display: inline-block; margin-top: 10px; text-decoration: none; font-size: 0.8rem; padding: 6px 14px; border-radius: 4px;">${escapeHTML(notif.btnText)}</a>`;
     }
 
     // 🎨 Template 1: Modern Minimalist
