@@ -379,6 +379,7 @@ async function handleAuthAction() {
       }
 
       const maxExpiry = computeMaxExpiry(initialPasses);
+      const nowIso = new Date().toISOString();
 
       // Create Firestore Profile
       await db.collection("users").doc(user.uid).set({
@@ -389,7 +390,8 @@ async function handleAuthAction() {
         accessLevel: initialAccessLevel,
         maxExpiry: maxExpiry,
         coreSubject: currentCoreSubject,
-        createdAt: new Date().toISOString()
+        createdAt: nowIso,
+        lastActiveAt: nowIso
       });
       
       // DEV SWITCH LOGIC: Show the hard pop-up instead of a disappearing toast!
@@ -408,7 +410,8 @@ async function handleAuthAction() {
           passes: initialPasses, 
           accessLevel: initialAccessLevel,
           maxExpiry: maxExpiry,
-          createdAt: new Date().toISOString()
+          createdAt: nowIso,
+          lastActiveAt: nowIso
         };
         
         isFirebaseReady = true;
@@ -684,7 +687,8 @@ function formatWarningMessage(msg) {
                 passes: { batch: null, general: null, sanskrit: null, bengali: null, philosophy: null },
                 accessLevel: "basic",
                 maxExpiry: "1970-01-01T00:00:00.000Z",
-                createdAt: new Date().toISOString()
+                createdAt: new Date().toISOString(),
+                lastActiveAt: new Date().toISOString()
               };
               db.collection("users").doc(user.uid).set(newProfile);
               currentUser.dbData = newProfile;
@@ -5059,6 +5063,12 @@ async function logDeviceActivity() {
      if (uniqueList.length > 10) uniqueList = uniqueList.slice(0, 10);
      currentUser.dbData.uniqueDevices = uniqueList;
      updates.uniqueDevices = uniqueList;
+  }
+
+  // 🟢 Stamp top-level lastActiveAt inside the same write (0 extra writes; seeds older accounts once)
+  if (shouldLogHistory || !currentUser.dbData.lastActiveAt || Object.keys(updates).length > 0) {
+     currentUser.dbData.lastActiveAt = now;
+     updates.lastActiveAt = now;
   }
 
   // Only ping Firebase if something actually changed! (Protects Free Tier)
